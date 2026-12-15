@@ -10,6 +10,7 @@ import android.speech.tts.UtteranceProgressListener
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -45,7 +46,7 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
 
         setContent {
-            MaterialTheme {
+            MaterialTheme(colorScheme = darkColorScheme(primary = GOLD, onPrimary = Color(0xFF050505))) {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides if (L.lang == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr
                 ) {
@@ -175,16 +176,26 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
+                            Text(
+                                "HealthClock 🕒",
+                                color = GOLD,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Spacer(Modifier.height(10.dp))
+
                             Surface(
                                 shape = RoundedCornerShape(99.dp),
-                                color = BLUE.copy(alpha = 0.12f),
-                                contentColor = BLUE
+                                color = GOLD_SOFT,
+                                contentColor = GOLD_LIGHT,
+                                border = BorderStroke(1.dp, GOLD.copy(alpha = 0.45f))
                             ) {
                                 Text(
-                                    t("حان موعد الدواء", "Time for your medicine"),
+                                    t("🚨 حان موعد الدواء", "🚨 Time for your medicine"),
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
 
@@ -192,49 +203,57 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(24.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 colors = CardDefaults.cardColors(containerColor = SURFACE_CARD),
-                                border = BorderStroke(1.dp, BORDER_SUBTLE),
-                                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                                border = BorderStroke(1.dp, GOLD.copy(alpha = 0.55f)),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
                             ) {
-                                Column(
-                                    Modifier.fillMaxWidth().padding(24.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        log?.medName ?: "",
-                                        color = TEXT_PRIMARY,
-                                        fontSize = 36.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        textAlign = TextAlign.Center
+                                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                                    Box(
+                                        Modifier
+                                            .width(4.dp)
+                                            .fillMaxHeight()
+                                            .background(GOLD)
                                     )
-                                    if (!log?.dose.isNullOrBlank()) {
-                                        Spacer(Modifier.height(8.dp))
+                                    Column(
+                                        Modifier.weight(1f).padding(24.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
                                         Text(
-                                            log?.dose ?: "",
-                                            color = TEXT_MUTED,
-                                            fontSize = 22.sp,
-                                            fontWeight = FontWeight.Medium,
+                                            log?.medName ?: "",
+                                            color = GOLD_LIGHT,
+                                            fontSize = 36.sp,
+                                            fontWeight = FontWeight.Bold,
                                             textAlign = TextAlign.Center
                                         )
+                                        if (!log?.dose.isNullOrBlank()) {
+                                            Spacer(Modifier.height(8.dp))
+                                            Text(
+                                                log?.dose ?: "",
+                                                color = TEXT_MUTED,
+                                                fontSize = 22.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
                                     }
                                 }
                             }
 
-                            Spacer(Modifier.height(36.dp))
+                            Spacer(Modifier.height(34.dp))
 
                             Button(
                                 onClick = { act("TAKEN") },
-                                modifier = Modifier.fillMaxWidth().height(76.dp),
-                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier.fillMaxWidth().height(74.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = GREEN,
-                                    contentColor = Color.White
+                                    contentColor = Color(0xFF050505)
                                 )
                             ) {
                                 Text(
-                                    t("تم أخذ الدواء / إيقاف الإنذار", "Taken / Stop alarm"),
-                                    fontSize = 20.sp,
+                                    t("تم أخذ الدواء / إيقاف الإنذار ✓", "Taken / Stop alarm ✓"),
+                                    fontSize = 19.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -243,15 +262,15 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
                             OutlinedButton(
                                 onClick = { act("SNOOZE") },
-                                modifier = Modifier.fillMaxWidth().height(60.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(1.5.dp, BLUE)
+                                modifier = Modifier.fillMaxWidth().height(58.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.5.dp, GOLD)
                             ) {
                                 Text(
                                     t("غفوة 5 دقائق", "Snooze 5 min"),
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = BLUE
+                                    color = GOLD_LIGHT
                                 )
                             }
                         }
