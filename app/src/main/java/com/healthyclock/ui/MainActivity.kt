@@ -14,12 +14,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -35,7 +37,6 @@ import androidx.compose.ui.unit.sp
 import com.healthyclock.core.Prefs
 import com.healthyclock.core.Scheduler
 import com.healthyclock.data.DB
-import com.healthyclock.data.DoseLog
 import com.healthyclock.data.Medicine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -48,16 +49,59 @@ object L { var lang by mutableStateOf("ar") }
 fun t(ar: String, en: String) = if (L.lang == "ar") ar else en
 fun fmt(c: Context, ms: Long): String = DateFormat.getTimeFormat(c).format(Date(ms))
 
-val BLUE = Color(0xFF1976D2); val GREEN = Color(0xFF2E7D32); val RED = Color(0xFFC62828)
+val BG_LIGHT = Color(0xFFF4F7FA)
+val SURFACE_CARD = Color(0xFFFFFFFF)
+val TEXT_PRIMARY = Color(0xFF0F172A)
+val TEXT_MUTED = Color(0xFF64748B)
+val BORDER_SUBTLE = Color(0xFFE2E8F0)
+
+val BLUE = Color(0xFF0F766E)
+val GREEN = Color(0xFF15803D)
+val RED = Color(0xFFB91C1C)
+
+private val ModernColorScheme = lightColorScheme(
+    primary = BLUE,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFCCFBF1),
+    onPrimaryContainer = Color(0xFF042F2E),
+    secondary = Color(0xFF2563EB),
+    onSecondary = Color.White,
+    background = BG_LIGHT,
+    onBackground = TEXT_PRIMARY,
+    surface = SURFACE_CARD,
+    onSurface = TEXT_PRIMARY,
+    surfaceVariant = Color(0xFFF8FAFC),
+    onSurfaceVariant = TEXT_MUTED,
+    outline = BORDER_SUBTLE
+)
+
+@Composable
+private fun AppCard(
+    modifier: Modifier = Modifier,
+    containerColor: Color = SURFACE_CARD,
+    contentColor: Color = TEXT_PRIMARY,
+    border: BorderStroke? = BorderStroke(1.dp, BORDER_SUBTLE),
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = contentColor),
+        border = border,
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(Modifier.padding(16.dp), content = content)
+    }
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         L.lang = Prefs.lang(this)
         setContent {
-            MaterialTheme {
+            MaterialTheme(colorScheme = ModernColorScheme) {
                 CompositionLocalProvider(LocalLayoutDirection provides if (L.lang == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr) {
-                    Surface(Modifier.fillMaxSize()) { App() }
+                    Surface(Modifier.fillMaxSize(), color = BG_LIGHT) { App() }
                 }
             }
         }
@@ -89,11 +133,42 @@ fun Onboarding(done: () -> Unit) {
         t("إنذار بصوت ونطق", "Alarm with voice") to t("يظهر الإنذار على شاشة القفل وينطق اسم الدواء حتى لو كان التطبيق مغلقاً.", "The alarm shows on the lock screen and speaks the medicine name even if the app is closed."),
         t("تنبيه المرافق", "Caregiver alert") to t("إذا لم تؤكد تناول الدواء خلال 5 دقائق يصل تنبيه واتساب لمرافقك.", "If you don't confirm within 5 minutes, your caregiver gets a WhatsApp alert.")
     )
-    if (step < 3) Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
-        Text(pages[step].first, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(16.dp)); Text(pages[step].second, fontSize = 18.sp)
-        Spacer(Modifier.height(32.dp)); Button({ step++ }) { Text(t("التالي", "Next")) }
-    } else SettingsForm(true, done)
+    if (step < 3) {
+        Column(
+            Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.Start
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = BLUE.copy(alpha = 0.12f),
+                contentColor = BLUE
+            ) {
+                Text(
+                    text = "${step + 1} / 3",
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            AppCard {
+                Text(pages[step].first, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = TEXT_PRIMARY)
+                Spacer(Modifier.height(12.dp))
+                Text(pages[step].second, fontSize = 16.sp, color = TEXT_MUTED, lineHeight = 24.sp)
+            }
+            Spacer(Modifier.height(24.dp))
+            Button(
+                onClick = { step++ },
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp)
+            ) {
+                Text(t("التالي", "Next"), fontWeight = FontWeight.SemiBold)
+            }
+        }
+    } else {
+        SettingsForm(true, done)
+    }
 }
 
 @Composable
@@ -105,28 +180,94 @@ fun SettingsForm(first: Boolean, done: () -> Unit) {
     var key by remember { mutableStateOf(Prefs.apiKey(ctx)) }
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun open(i: Intent) { try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) { } }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val fieldShape = RoundedCornerShape(14.dp)
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         Text(t("الإعدادات والأذونات", "Settings & permissions"), fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        OutlinedTextField(patient, { patient = it }, label = { Text(t("اسم المريض", "Patient name")) }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(phone, { phone = it }, label = { Text(t("هاتف المرافق (دولي، مثل 201001234567)", "Caregiver phone (international, e.g. 201001234567)")) }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(key, { key = it }, label = { Text(t("مفتاح CallMeBot للواتساب", "CallMeBot WhatsApp API key")) }, modifier = Modifier.fillMaxWidth())
-        Text(t("المرافق يرسل \"I allow callmebot to send me messages\" إلى +34 644 51 95 23 على واتساب ليحصل على المفتاح.", "The caregiver sends \"I allow callmebot to send me messages\" to +34 644 51 95 23 on WhatsApp to get the key."), fontSize = 12.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(lang == "ar", { lang = "ar"; L.lang = "ar" }, { Text("العربية") })
-            FilterChip(lang == "en", { lang = "en"; L.lang = "en" }, { Text("English") })
+
+        AppCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(t("اللغة والبيانات", "Language & profile"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(lang == "ar", { lang = "ar"; L.lang = "ar" }, { Text("العربية") })
+                FilterChip(lang == "en", { lang = "en"; L.lang = "en" }, { Text("English") })
+            }
+            OutlinedTextField(
+                value = patient,
+                onValueChange = { patient = it },
+                label = { Text(t("اسم المريض", "Patient name")) },
+                shape = fieldShape,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = phone,
+                onValueChange = { phone = it },
+                label = { Text(t("هاتف المرافق (دولي، مثل 201001234567)", "Caregiver phone (international, e.g. 201001234567)")) },
+                shape = fieldShape,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = key,
+                onValueChange = { key = it },
+                label = { Text(t("مفتاح CallMeBot للواتساب", "CallMeBot WhatsApp API key")) },
+                shape = fieldShape,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                t("المرافق يرسل \"I allow callmebot to send me messages\" إلى +34 644 51 95 23 على واتساب ليحصل على المفتاح.", "The caregiver sends \"I allow callmebot to send me messages\" to +34 644 51 95 23 on WhatsApp to get the key."),
+                fontSize = 12.sp,
+                color = TEXT_MUTED
+            )
         }
-        Text(t("الأذونات المطلوبة", "Required permissions"), fontWeight = FontWeight.Bold)
-        if (Build.VERSION.SDK_INT >= 33) Button({ notif.launch(Manifest.permission.POST_NOTIFICATIONS) }, Modifier.fillMaxWidth()) { Text(t("الإشعارات", "Notifications")) }
-        if (Build.VERSION.SDK_INT >= 31) Button({ open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}"))) }, Modifier.fillMaxWidth()) { Text(t("المنبهات الدقيقة", "Exact alarms")) }
-        if (Build.VERSION.SDK_INT >= 34) Button({ open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}"))) }, Modifier.fillMaxWidth()) { Text(t("الإنذار على شاشة القفل", "Full-screen alarm")) }
-        Button({ open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))) }, Modifier.fillMaxWidth()) { Text(t("الظهور فوق التطبيقات", "Display over other apps")) }
-        Button({
-            val pm = ctx.getSystemService(PowerManager::class.java)
-            if (!pm.isIgnoringBatteryOptimizations(ctx.packageName))
-                open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
-        }, Modifier.fillMaxWidth()) { Text(t("استثناء من توفير البطارية", "Ignore battery optimization")) }
-        Button({ Prefs.save(ctx, lang, patient, phone, key, true); done() }, Modifier.fillMaxWidth()) {
-            Text(if (first) t("ابدأ", "Start") else t("حفظ", "Save"))
+
+        AppCard(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(t("الأذونات المطلوبة", "Required permissions"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            if (Build.VERSION.SDK_INT >= 33) {
+                OutlinedButton(
+                    onClick = { notif.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(t("الإشعارات", "Notifications")) }
+            }
+            if (Build.VERSION.SDK_INT >= 31) {
+                OutlinedButton(
+                    onClick = { open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${ctx.packageName}"))) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(t("المنبهات الدقيقة", "Exact alarms")) }
+            }
+            if (Build.VERSION.SDK_INT >= 34) {
+                OutlinedButton(
+                    onClick = { open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${ctx.packageName}"))) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(t("الإنذار على شاشة القفل", "Full-screen alarm")) }
+            }
+            OutlinedButton(
+                onClick = { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}"))) },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(t("الظهور فوق التطبيقات", "Display over other apps")) }
+            OutlinedButton(
+                onClick = {
+                    val pm = ctx.getSystemService(PowerManager::class.java)
+                    if (!pm.isIgnoringBatteryOptimizations(ctx.packageName))
+                        open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(t("استثناء من توفير البطارية", "Ignore battery optimization")) }
+        }
+
+        Button(
+            onClick = { Prefs.save(ctx, lang, patient, phone, key, true); done() },
+            shape = RoundedCornerShape(14.dp),
+            contentPadding = PaddingValues(vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (first) t("ابدأ", "Start") else t("حفظ", "Save"), fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -153,24 +294,61 @@ fun Home(onAdd: () -> Unit, onEdit: (Long) -> Unit, onNav: (String) -> Unit) {
     }.sortedBy { it.at }
     val next = Scheduler.nextOverall(meds, now)
 
-    Scaffold(floatingActionButton = { ExtendedFloatingActionButton(onClick = onAdd) { Text(t("+ إضافة دواء", "+ Add medicine")) } }) { pad ->
-        LazyColumn(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Scaffold(
+        containerColor = BG_LIGHT,
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = onAdd,
+                shape = RoundedCornerShape(16.dp),
+                containerColor = BLUE,
+                contentColor = Color.White
+            ) { Text(t("+ إضافة دواء", "+ Add medicine"), fontWeight = FontWeight.SemiBold) }
+        }
+    ) { pad ->
+        LazyColumn(
+            Modifier.padding(pad).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ onNav("history") }) { Text(t("السجل", "History")) }
-                    OutlinedButton({ onNav("settings") }) { Text(t("الإعدادات", "Settings")) }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(t("الساعة الصحية", "Healthy Clock"), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { onNav("history") }, shape = RoundedCornerShape(12.dp)) {
+                            Text(t("السجل", "History"))
+                        }
+                        OutlinedButton(onClick = { onNav("settings") }, shape = RoundedCornerShape(12.dp)) {
+                            Text(t("الإعدادات", "Settings"))
+                        }
+                    }
                 }
             }
             item {
-                Card(colors = CardDefaults.cardColors(containerColor = BLUE)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text(t("الجرعة القادمة", "Next dose"), color = Color.White)
-                        if (next == null) Text(t("لا توجد جرعات قادمة", "No upcoming doses"), color = Color.White, fontSize = 20.sp)
-                        else {
-                            val s = ((next.first - now) / 1000).coerceAtLeast(0)
-                            Text("${next.second.name} — ${next.second.dose}", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                            Text("%02d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60), color = Color.White, fontSize = 36.sp)
-                        }
+                AppCard(containerColor = BLUE, contentColor = Color.White, border = null) {
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = Color.White.copy(alpha = 0.18f),
+                        contentColor = Color.White
+                    ) {
+                        Text(
+                            t("الجرعة القادمة", "Next dose"),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    if (next == null) {
+                        Text(t("لا توجد جرعات قادمة", "No upcoming doses"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    } else {
+                        val s = ((next.first - now) / 1000).coerceAtLeast(0)
+                        Text("${next.second.name} — ${next.second.dose}", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(4.dp))
+                        Text("%02d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60), fontSize = 36.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -181,20 +359,43 @@ fun Home(onAdd: () -> Unit, onEdit: (Long) -> Unit, onNav: (String) -> Unit) {
                     St.TAKEN -> t("تم تناولها", "Taken") to GREEN
                     St.MISSED -> t("فائتة", "Missed") to RED
                 }
-                Card { Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text("${r.med.name} — ${r.med.dose}", fontWeight = FontWeight.Bold); Text(fmt(ctx, r.at)) }
-                    Text(label, color = Color.White, modifier = Modifier.background(color).padding(horizontal = 10.dp, vertical = 4.dp))
-                } }
+                AppCard {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${r.med.name} — ${r.med.dose}", fontWeight = FontWeight.Bold)
+                            Text(fmt(ctx, r.at), color = TEXT_MUTED, fontSize = 13.sp)
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(99.dp),
+                            color = color.copy(alpha = 0.12f),
+                            contentColor = color
+                        ) {
+                            Text(
+                                label,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
             item { Text(t("أدويتي", "My medicines"), fontWeight = FontWeight.Bold, fontSize = 18.sp) }
             items(meds) { m ->
-                Card { Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text(m.name, fontWeight = FontWeight.Bold); Text("${m.dose} • ${m.times}") }
-                    TextButton({ onEdit(m.id) }) { Text(t("تعديل", "Edit")) }
-                    TextButton({ scope.launch(Dispatchers.IO) { Scheduler.cancel(ctx, m); dao.deleteMedicine(m.id) } }) { Text(t("حذف", "Delete"), color = RED) }
-                } }
+                AppCard {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(m.name, fontWeight = FontWeight.Bold)
+                            Text("${m.dose} • ${m.times}", color = TEXT_MUTED, fontSize = 13.sp)
+                        }
+                        TextButton(onClick = { onEdit(m.id) }) { Text(t("تعديل", "Edit")) }
+                        TextButton(onClick = { scope.launch(Dispatchers.IO) { Scheduler.cancel(ctx, m); dao.deleteMedicine(m.id) } }) {
+                            Text(t("حذف", "Delete"), color = RED)
+                        }
+                    }
+                }
             }
-            item { Spacer(Modifier.height(80.dp)) }
+            item { Spacer(Modifier.height(84.dp)) }
         }
     }
 }
@@ -212,6 +413,8 @@ fun AddMedicine(editId: Long, back: () -> Unit) {
     var mask by remember { mutableIntStateOf(127) }
     val times = remember { mutableStateListOf("08:00") }
     var dialog by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
+    val fieldShape = RoundedCornerShape(14.dp)
+
     LaunchedEffect(editId) {
         if (editId != 0L) dao.medicine(editId)?.let {
             name = it.name; dose = it.dose; mask = it.daysMask
@@ -247,39 +450,96 @@ fun AddMedicine(editId: Long, back: () -> Unit) {
             if (msg.isEmpty()) save(times.toList()) else dialog = msg to sugg
         }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         Text(if (editId == 0L) t("إضافة دواء", "Add medicine") else t("تعديل دواء", "Edit medicine"), fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        OutlinedTextField(name, { name = it }, label = { Text(t("اسم الدواء", "Medicine name")) }, modifier = Modifier.fillMaxWidth())
-        val sg = SUGGESTIONS.filter { name.isNotBlank() && it.contains(name, true) && !it.equals(name, true) }
-        if (sg.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { items(sg) { AssistChip({ name = it }, { Text(it) }) } }
-        OutlinedTextField(dose, { dose = it }, label = { Text(t("الجرعة (1 قرص، 5 مل...)", "Dose (1 tablet, 5 ml...)")) }, modifier = Modifier.fillMaxWidth())
-        Text(t("المواعيد", "Times"), fontWeight = FontWeight.Bold)
-        times.forEachIndexed { i, tm ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val (hh, mm) = tm.split(":").map { it.toInt() }
-                Text(fmt(ctx, Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, hh); set(Calendar.MINUTE, mm) }.timeInMillis), fontSize = 20.sp, modifier = Modifier.weight(1f))
-                TextButton({ TimePickerDialog(ctx, { _, h, m -> times[i] = "%02d:%02d".format(h, m) }, hh, mm, DateFormat.is24HourFormat(ctx)).show() }) { Text(t("تغيير", "Change")) }
-                if (times.size > 1) TextButton({ times.removeAt(i) }) { Text(t("إزالة", "Remove"), color = RED) }
+
+        AppCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(t("اسم الدواء", "Medicine name")) },
+                shape = fieldShape,
+                modifier = Modifier.fillMaxWidth()
+            )
+            val sg = SUGGESTIONS.filter { name.isNotBlank() && it.contains(name, true) && !it.equals(name, true) }
+            if (sg.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(sg) { AssistChip(onClick = { name = it }, label = { Text(it) }) }
             }
+            OutlinedTextField(
+                value = dose,
+                onValueChange = { dose = it },
+                label = { Text(t("الجرعة (1 قرص، 5 مل...)", "Dose (1 tablet, 5 ml...)")) },
+                shape = fieldShape,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
-        OutlinedButton({ TimePickerDialog(ctx, { _, h, m -> times.add("%02d:%02d".format(h, m)) }, 12, 0, DateFormat.is24HourFormat(ctx)).show() }) { Text(t("+ موعد آخر", "+ Another time")) }
-        Text(t("الأيام", "Days"), fontWeight = FontWeight.Bold)
-        val names = if (L.lang == "ar") listOf("ح", "ن", "ث", "ر", "خ", "ج", "س") else listOf("Su", "Mo", "Tu", "We", "Th", "Fr", "Sa")
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            names.forEachIndexed { i, n -> FilterChip(((mask shr i) and 1) == 1, { mask = mask xor (1 shl i) }, { Text(n) }) }
+
+        AppCard(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(t("المواعيد", "Times"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            times.forEachIndexed { i, tm ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val (hh, mm) = tm.split(":").map { it.toInt() }
+                    Text(
+                        fmt(ctx, Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, hh); set(Calendar.MINUTE, mm) }.timeInMillis),
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { TimePickerDialog(ctx, { _, h, m -> times[i] = "%02d:%02d".format(h, m) }, hh, mm, DateFormat.is24HourFormat(ctx)).show() }) {
+                        Text(t("تغيير", "Change"))
+                    }
+                    if (times.size > 1) TextButton(onClick = { times.removeAt(i) }) {
+                        Text(t("إزالة", "Remove"), color = RED)
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = { TimePickerDialog(ctx, { _, h, m -> times.add("%02d:%02d".format(h, m)) }, 12, 0, DateFormat.is24HourFormat(ctx)).show() },
+                shape = RoundedCornerShape(12.dp)
+            ) { Text(t("+ موعد آخر", "+ Another time")) }
         }
-        OutlinedTextField(daysTxt, { daysTxt = it.filter(Char::isDigit) }, label = { Text(t("عدد الأيام (فارغ = مستمر)", "Number of days (empty = ongoing)")) }, modifier = Modifier.fillMaxWidth())
+
+        AppCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(t("الأيام", "Days"), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            val names = if (L.lang == "ar") listOf("ح", "ن", "ث", "ر", "خ", "ج", "س") else listOf("Su", "Mo", "Tu", "We", "Th", "Fr", "Sa")
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                names.forEachIndexed { i, n -> FilterChip(((mask shr i) and 1) == 1, { mask = mask xor (1 shl i) }, { Text(n) }) }
+            }
+            OutlinedTextField(
+                value = daysTxt,
+                onValueChange = { daysTxt = it.filter(Char::isDigit) },
+                label = { Text(t("عدد الأيام (فارغ = مستمر)", "Number of days (empty = ongoing)")) },
+                shape = fieldShape,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ tryAdd() }, enabled = name.isNotBlank() && dose.isNotBlank() && mask != 0) { Text(t("حفظ", "Save")) }
-            OutlinedButton(back) { Text(t("إلغاء", "Cancel")) }
+            Button(
+                onClick = { tryAdd() },
+                enabled = name.isNotBlank() && dose.isNotBlank() && mask != 0,
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
+            ) { Text(t("حفظ", "Save"), fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = back,
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+            ) { Text(t("إلغاء", "Cancel")) }
         }
     }
     dialog?.let { (msg, sugg) ->
-        AlertDialog(onDismissRequest = { dialog = null },
+        AlertDialog(
+            onDismissRequest = { dialog = null },
+            shape = RoundedCornerShape(20.dp),
             title = { Text(t("تداخل في المواعيد", "Schedule overlap")) },
             text = { Text(msg + t("نقترح: ", "Suggested: ") + sugg.joinToString()) },
             confirmButton = { TextButton({ dialog = null; save(sugg) }) { Text(t("استخدم الاقتراح", "Use suggestion")) } },
-            dismissButton = { TextButton({ dialog = null; save(times.toList()) }) { Text(t("أبقِ كما هو", "Keep mine")) } })
+            dismissButton = { TextButton({ dialog = null; save(times.toList()) }) { Text(t("أبقِ كما هو", "Keep mine")) } }
+        )
     }
 }
 
@@ -294,33 +554,63 @@ fun History(back: () -> Unit) {
     }
     val df = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
     fun label(s: String) = when (s) { "TAKEN" -> t("تم", "Taken"); "MISSED" -> t("فائتة", "Missed"); else -> t("قيد الانتظار", "Pending") }
-    LazyColumn(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(
+        Modifier.fillMaxSize().background(BG_LIGHT).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         item { Text(t("السجل والالتزام", "History & compliance"), fontSize = 24.sp, fontWeight = FontWeight.Bold) }
         item {
-            for ((title, d) in listOf(t("آخر 7 أيام", "Last 7 days") to 7, t("آخر 30 يوم", "Last 30 days") to 30)) {
-                val r = rate(d)
-                Text("$title: ${r?.let { "$it%" } ?: "—"}")
-                LinearProgressIndicator(progress = { (r ?: 0) / 100f }, modifier = Modifier.fillMaxWidth().height(10.dp))
-                Spacer(Modifier.height(8.dp))
+            AppCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((title, d) in listOf(t("آخر 7 أيام", "Last 7 days") to 7, t("آخر 30 يوم", "Last 30 days") to 30)) {
+                    val r = rate(d)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(title, fontWeight = FontWeight.Medium)
+                        Text(r?.let { "$it%" } ?: "—", fontWeight = FontWeight.Bold, color = BLUE)
+                    }
+                    LinearProgressIndicator(
+                        progress = { (r ?: 0) / 100f },
+                        modifier = Modifier.fillMaxWidth().height(10.dp),
+                        trackColor = BORDER_SUBTLE
+                    )
+                }
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({
-                    val body = logs.joinToString("\n") { "${df.format(Date(it.scheduledAt))} | ${it.medName} ${it.dose} | ${label(it.status)}" }
-                    val rep = "${t("تقرير الالتزام الدوائي", "Medication compliance report")} — ${Prefs.patient(ctx)}\n7d: ${rate(7) ?: "—"}%  30d: ${rate(30) ?: "—"}%\n\n$body"
-                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, rep), null))
-                }) { Text(t("مشاركة مع الطبيب", "Share with doctor")) }
-                OutlinedButton(back) { Text(t("رجوع", "Back")) }
+                Button(
+                    onClick = {
+                        val body = logs.joinToString("\n") { "${df.format(Date(it.scheduledAt))} | ${it.medName} ${it.dose} | ${label(it.status)}" }
+                        val rep = "${t("تقرير الالتزام الدوائي", "Medication compliance report")} — ${Prefs.patient(ctx)}\n7d: ${rate(7) ?: "—"}%  30d: ${rate(30) ?: "—"}%\n\n$body"
+                        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, rep), null))
+                    },
+                    shape = RoundedCornerShape(14.dp)
+                ) { Text(t("مشاركة مع الطبيب", "Share with doctor")) }
+                OutlinedButton(onClick = back, shape = RoundedCornerShape(14.dp)) { Text(t("رجوع", "Back")) }
             }
         }
         items(logs) { l ->
-            Card { Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                Text("${l.medName} — ${l.dose}", fontWeight = FontWeight.Bold)
-                Text("${t("الموعد", "Scheduled")}: ${df.format(Date(l.scheduledAt))}")
-                if (l.confirmedAt > 0) Text("${t("التأكيد", "Confirmed")}: ${df.format(Date(l.confirmedAt))}")
-                Text(label(l.status), color = when (l.status) { "TAKEN" -> GREEN; "MISSED" -> RED; else -> BLUE })
-            } }
+            val stColor = when (l.status) { "TAKEN" -> GREEN; "MISSED" -> RED; else -> BLUE }
+            AppCard {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("${l.medName} — ${l.dose}", fontWeight = FontWeight.Bold)
+                        Text("${t("الموعد", "Scheduled")}: ${df.format(Date(l.scheduledAt))}", color = TEXT_MUTED, fontSize = 13.sp)
+                        if (l.confirmedAt > 0) Text("${t("التأكيد", "Confirmed")}: ${df.format(Date(l.confirmedAt))}", color = TEXT_MUTED, fontSize = 13.sp)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = stColor.copy(alpha = 0.12f),
+                        contentColor = stColor
+                    ) {
+                        Text(
+                            label(l.status),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
         }
     }
 }
