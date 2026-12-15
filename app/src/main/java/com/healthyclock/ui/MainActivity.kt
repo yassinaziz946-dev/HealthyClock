@@ -171,7 +171,7 @@ private fun AppCard(
         border = border,
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             Box(
                 Modifier
                     .width(4.dp)
@@ -202,7 +202,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun AuthScreen(onAuthenticated: (String) -> Unit) {
     val ctx = LocalContext.current
-    var mode by remember { mutableStateOf("login") } // "login" or "register"
+    var mode by remember { mutableStateOf("login") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
@@ -212,6 +212,7 @@ fun AuthScreen(onAuthenticated: (String) -> Unit) {
         Modifier
             .fillMaxSize()
             .background(BG_LIGHT)
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -409,6 +410,7 @@ fun App() {
 
 @Composable
 fun Onboarding(done: () -> Unit) {
+    val ctx = LocalContext.current
     var step by remember { mutableIntStateOf(0) }
     val pages = listOf(
         t("مرحباً بك في الساعة الصحية", "Welcome to HealthClock") to t("أضف أدويتك وسيذكّرك التطبيق في موعدها بدقة.", "Add your medicines and get reminded exactly on time."),
@@ -417,43 +419,73 @@ fun Onboarding(done: () -> Unit) {
     )
     if (step < 3) {
         Column(
-            Modifier.fillMaxSize().background(BG_LIGHT).padding(24.dp),
-            verticalArrangement = Arrangement.Center,
+            Modifier
+                .fillMaxSize()
+                .background(BG_LIGHT)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.Start
         ) {
-            Text("HealthClock 🕒", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = GOLD)
-            Text(
-                t("نظام حماية وإدارة الأدوية الذكي", "Smart Medication Protection & Management"),
-                fontSize = 13.sp,
-                color = TEXT_MUTED
-            )
-            Spacer(Modifier.height(18.dp))
-            Surface(
-                shape = RoundedCornerShape(99.dp),
-                color = GOLD_SOFT,
-                contentColor = GOLD
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Text("HealthClock 🕒", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = GOLD)
                 Text(
-                    text = "${step + 1} / 3",
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
+                    t("نظام حماية وإدارة الأدوية الذكي", "Smart Medication Protection & Management"),
+                    fontSize = 13.sp,
+                    color = TEXT_MUTED
                 )
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = GOLD_SOFT,
+                    contentColor = GOLD
+                ) {
+                    Text(
+                        text = t("خطوة ${step + 1} من 3", "Step ${step + 1} of 3"),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+                AppCard(accentColor = GOLD) {
+                    Text(pages[step].first, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = GOLD_LIGHT)
+                    Spacer(Modifier.height(10.dp))
+                    Text(pages[step].second, fontSize = 14.sp, color = TEXT_MUTED, lineHeight = 22.sp)
+                }
             }
-            Spacer(Modifier.height(14.dp))
-            AppCard(accentColor = GOLD) {
-                Text(pages[step].first, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = GOLD_LIGHT)
-                Spacer(Modifier.height(10.dp))
-                Text(pages[step].second, fontSize = 15.sp, color = TEXT_MUTED, lineHeight = 23.sp)
-            }
-            Spacer(Modifier.height(24.dp))
-            Button(
-                onClick = { step++ },
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = GOLD, contentColor = Color(0xFF050505)),
-                contentPadding = PaddingValues(horizontal = 28.dp, vertical = 14.dp)
+
+            Spacer(Modifier.height(12.dp))
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(t("التالي", "Next"), fontWeight = FontWeight.Bold)
+                Button(
+                    onClick = { step++ },
+                    modifier = Modifier.weight(1f).height(50.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = GOLD, contentColor = Color(0xFF050505))
+                ) {
+                    Text(
+                        if (step < 2) t("التالي ←", "Next →") else t("متابعة للإعدادات ←", "Continue to Settings →"),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
+                OutlinedButton(
+                    onClick = {
+                        Prefs.save(ctx, L.lang, Prefs.patient(ctx), Prefs.phone(ctx), Prefs.apiKey(ctx), true)
+                        done()
+                    },
+                    modifier = Modifier.height(50.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(t("تخطي", "Skip"), color = TEXT_MUTED, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                }
             }
         }
     } else {
@@ -749,7 +781,6 @@ fun Home(onAdd: () -> Unit, onEdit: (Long) -> Unit, onNav: (String) -> Unit, onL
                 })
             }
 
-            // بطاقات الإحصائيات بنمط الموقع
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
@@ -788,7 +819,6 @@ fun Home(onAdd: () -> Unit, onEdit: (Long) -> Unit, onNav: (String) -> Unit, onL
                 }
             }
 
-            // بطاقة الجرعة القادمة
             item {
                 AppCard(containerColor = GOLD_SOFT, accentColor = GOLD, border = BorderStroke(1.dp, GOLD), content = {
                     Column {
@@ -1059,7 +1089,7 @@ fun AddMedicine(editId: Long, back: () -> Unit) {
 fun History(back: () -> Unit) {
     val ctx = LocalContext.current
     val logs by remember { DB.get(ctx).dao().logs() }.collectAsState(emptyList())
-    var filter by remember { mutableStateOf("ALL") } // "ALL", "PENDING", "TAKEN", "MISSED"
+    var filter by remember { mutableStateOf("ALL") }
     val now = System.currentTimeMillis()
 
     fun rate(days: Int): Int? {
@@ -1112,7 +1142,6 @@ fun History(back: () -> Unit) {
             }
         }
 
-        // ملخص العمليات والتنبيهات
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(
@@ -1185,7 +1214,6 @@ fun History(back: () -> Unit) {
             ) { Text(t("مشاركة التقرير مع الطبيب", "Share report with doctor"), fontWeight = FontWeight.Bold) }
         }
 
-        // فلاتر سريعة للعمليات والتنبيهات
         item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
