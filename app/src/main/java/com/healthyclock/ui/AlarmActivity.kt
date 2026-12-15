@@ -38,6 +38,7 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     private var mediaPlayer: MediaPlayer? = null
     private var pendingSpeakMedName: String? = null
     private var onSpeakDoneCallback: (() -> Unit)? = null
+    private var isFinishingAlarm = false
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -69,6 +70,7 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     }
 
                     fun startAlarmSound() {
+                        if (isFinishingAlarm) return
                         stopAlarmSoundOnly()
                         val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -92,6 +94,7 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     }
 
                     fun speakMedicineName(medName: String, onFinished: () -> Unit) {
+                        if (isFinishingAlarm) return
                         val spoken = if (medName.isNotBlank()) {
                             t("حان موعد دواء $medName", "Time for $medName")
                         } else {
@@ -111,13 +114,13 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                                 override fun onStart(id: String?) {}
                                 override fun onDone(id: String?) {
-                                    if (id == utteranceId) {
+                                    if (id == utteranceId && !isFinishingAlarm) {
                                         runOnUiThread { onSpeakDoneCallback?.invoke() }
                                     }
                                 }
                                 @Deprecated("Deprecated in Java")
                                 override fun onError(id: String?) {
-                                    if (id == utteranceId) {
+                                    if (id == utteranceId && !isFinishingAlarm) {
                                         runOnUiThread { onSpeakDoneCallback?.invoke() }
                                     }
                                 }
@@ -128,25 +131,27 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                         }
                     }
 
-                    LaunchedEffect(log?.medName) {
-                        val medName = log?.medName.orEmpty()
+                    val medNameKey = log?.medName.orEmpty()
+                    LaunchedEffect(medNameKey) {
+                        if (isFinishingAlarm) return@LaunchedEffect
                         // 1) نطق اسم الدواء أولاً قبل تشغيل المنبه
                         stopAlarmSoundOnly()
-                        speakMedicineName(medName) {
+                        speakMedicineName(medNameKey) {
                             startAlarmSound()
                         }
 
                         // احتياطي: لو تأخر TTS عن البدء خلال 3 ثوانٍ يبدأ المنبه ثم يستمر كل 30 ثانية
                         delay(3000L)
-                        if (mediaPlayer == null && pendingSpeakMedName == null) {
+                        if (!isFinishingAlarm && mediaPlayer == null && pendingSpeakMedName == null) {
                             startAlarmSound()
                         }
 
                         // 2) كل 30 ثانية: إيقاف المنبه مؤقتاً، نطق اسم الدواء، ثم إعادة تشغيل المنبه
-                        while (true) {
+                        while (!isFinishingAlarm) {
                             delay(30_000L)
+                            if (isFinishingAlarm) break
                             stopAlarmSoundOnly()
-                            speakMedicineName(medName) {
+                            speakMedicineName(medNameKey) {
                                 startAlarmSound()
                             }
                         }
@@ -154,7 +159,9 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
 
                     DisposableEffect(Unit) {
                         onDispose {
+                            isFinishingAlarm = true
                             onSpeakDoneCallback = null
+                            pendingSpeakMedName = null
                             stopAlarmSoundOnly()
                             tts?.stop()
                             tts?.shutdown()
@@ -163,7 +170,9 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                     }
 
                     fun act(a: String) {
+                        isFinishingAlarm = true
                         onSpeakDoneCallback = null
+                        pendingSpeakMedName = null
                         stopAlarmSoundOnly()
                         tts?.stop()
                         startService(Intent(this, AlarmService::class.java).setAction(a).putExtra("log", logId))
@@ -281,7 +290,7 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     override fun onInit(status: Int) {
-        if (status == TextToSpeech.SUCCESS) {
+        if (status == TextToSpeech.SUCCESS && !isFinishingAlarm) {
             ttsReady = true
             pendingSpeakMedName?.let { med ->
                 pendingSpeakMedName = null
@@ -297,13 +306,13 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(id: String?) {}
                     override fun onDone(id: String?) {
-                        if (id == utteranceId) {
+                        if (id == utteranceId && !isFinishingAlarm) {
                             runOnUiThread { onSpeakDoneCallback?.invoke() }
                         }
                     }
                     @Deprecated("Deprecated in Java")
                     override fun onError(id: String?) {
-                        if (id == utteranceId) {
+                        if (id == utteranceId && !isFinishingAlarm) {
                             runOnUiThread { onSpeakDoneCallback?.invoke() }
                         }
                     }
@@ -314,6 +323,7 @@ class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        isFinishingAlarm = true
         onSpeakDoneCallback = null
         try {
             mediaPlayer?.stop()
