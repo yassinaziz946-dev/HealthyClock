@@ -1,56 +1,310 @@
 package com.healthyclock.ui
 
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.RingtoneManager
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.healthyclock.core.AlarmService
 import com.healthyclock.core.Prefs
 import com.healthyclock.data.DB
 import com.healthyclock.data.DoseLog
+import kotlinx.coroutines.delay
+import java.util.Locale
+import java.util.UUID
 
-class AlarmActivity : ComponentActivity() {
+class AlarmActivity : ComponentActivity(), TextToSpeech.OnInitListener {
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var mediaPlayer: MediaPlayer? = null
+    private var pendingSpeakMedName: String? = null
+    private var onSpeakDoneCallback: (() -> Unit)? = null
+
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         L.lang = Prefs.lang(this)
         val logId = intent.getLongExtra("log", 0L)
+        tts = TextToSpeech(this, this)
+
         setContent {
             MaterialTheme {
-                var log by remember { mutableStateOf<DoseLog?>(null) }
-                LaunchedEffect(logId) { log = DB.get(this@AlarmActivity).dao().log(logId) }
-                fun act(a: String) {
-                    startService(Intent(this, AlarmService::class.java).setAction(a).putExtra("log", logId))
-                    finish()
-                }
-                Surface(Modifier.fillMaxSize(), color = Color(0xFF0D47A1)) {
-                    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Text(t("حان موعد الدواء", "Time for your medicine"), color = Color.White, fontSize = 26.sp)
-                        Spacer(Modifier.height(16.dp))
-                        Text(log?.medName ?: "", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        Text(log?.dose ?: "", color = Color.White, fontSize = 30.sp)
-                        Spacer(Modifier.height(48.dp))
-                        Button({ act("TAKEN") }, Modifier.fillMaxWidth().height(90.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E7D32))) {
-                            Text(t("تم أخذ الدواء / إيقاف الإنذار", "Taken / Stop alarm"), fontSize = 22.sp)
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (L.lang == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr
+                ) {
+                    var log by remember { mutableStateOf<DoseLog?>(null) }
+                    LaunchedEffect(logId) {
+                        log = DB.get(this@AlarmActivity).dao().log(logId)
+                    }
+
+                    fun stopAlarmSoundOnly() {
+                        try {
+                            mediaPlayer?.let {
+                                if (it.isPlaying) it.stop()
+                                it.reset()
+                                it.release()
+                            }
+                        } catch (_: Exception) {
+                        } finally {
+                            mediaPlayer = null
                         }
-                        Spacer(Modifier.height(16.dp))
-                        OutlinedButton({ act("SNOOZE") }, Modifier.fillMaxWidth().height(64.dp)) {
-                            Text(t("غفوة 5 دقائق", "Snooze 5 min"), fontSize = 18.sp, color = Color.White)
+                    }
+
+                    fun startAlarmSound() {
+                        stopAlarmSoundOnly()
+                        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                        if (uri != null) {
+                            try {
+                                mediaPlayer = MediaPlayer().apply {
+                                    setAudioAttributes(
+                                        AudioAttributes.Builder()
+                                            .setUsage(AudioAttributes.USAGE_ALARM)
+                                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                            .build()
+                                    )
+                                    setDataSource(this@AlarmActivity, uri)
+                                    isLooping = true
+                                    prepare()
+                                    start()
+                                }
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
+
+                    fun speakMedicineName(medName: String, onFinished: () -> Unit) {
+                        val spoken = if (medName.isNotBlank()) {
+                            t("حان موعد دواء $medName", "Time for $medName")
+                        } else {
+                            t("حان موعد الدواء", "Time for your medicine")
+                        }
+                        onSpeakDoneCallback = onFinished
+                        if (ttsReady && tts != null) {
+                            val targetLocale = if (L.lang == "ar") Locale("ar") else Locale.ENGLISH
+                            val res = tts?.setLanguage(targetLocale)
+                            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                                tts?.language = Locale.getDefault()
+                            }
+                            val params = Bundle().apply {
+                                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+                            }
+                            val utteranceId = UUID.randomUUID().toString()
+                            tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                                override fun onStart(id: String?) {}
+                                override fun onDone(id: String?) {
+                                    if (id == utteranceId) {
+                                        runOnUiThread { onSpeakDoneCallback?.invoke() }
+                                    }
+                                }
+                                @Deprecated("Deprecated in Java")
+                                override fun onError(id: String?) {
+                                    if (id == utteranceId) {
+                                        runOnUiThread { onSpeakDoneCallback?.invoke() }
+                                    }
+                                }
+                            })
+                            tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+                        } else {
+                            pendingSpeakMedName = medName
+                        }
+                    }
+
+                    LaunchedEffect(log?.medName) {
+                        val medName = log?.medName.orEmpty()
+                        // 1) نطق اسم الدواء أولاً قبل تشغيل المنبه
+                        stopAlarmSoundOnly()
+                        speakMedicineName(medName) {
+                            startAlarmSound()
+                        }
+
+                        // احتياطي: لو تأخر TTS عن البدء خلال 3 ثوانٍ يبدأ المنبه ثم يستمر كل 30 ثانية
+                        delay(3000L)
+                        if (mediaPlayer == null && pendingSpeakMedName == null) {
+                            startAlarmSound()
+                        }
+
+                        // 2) كل 30 ثانية: إيقاف المنبه مؤقتاً، نطق اسم الدواء، ثم إعادة تشغيل المنبه
+                        while (true) {
+                            delay(30_000L)
+                            stopAlarmSoundOnly()
+                            speakMedicineName(medName) {
+                                startAlarmSound()
+                            }
+                        }
+                    }
+
+                    DisposableEffect(Unit) {
+                        onDispose {
+                            onSpeakDoneCallback = null
+                            stopAlarmSoundOnly()
+                            tts?.stop()
+                            tts?.shutdown()
+                            tts = null
+                        }
+                    }
+
+                    fun act(a: String) {
+                        onSpeakDoneCallback = null
+                        stopAlarmSoundOnly()
+                        tts?.stop()
+                        startService(Intent(this, AlarmService::class.java).setAction(a).putExtra("log", logId))
+                        finish()
+                    }
+
+                    Surface(Modifier.fillMaxSize(), color = BG_LIGHT) {
+                        Column(
+                            Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(99.dp),
+                                color = BLUE.copy(alpha = 0.12f),
+                                contentColor = BLUE
+                            ) {
+                                Text(
+                                    t("حان موعد الدواء", "Time for your medicine"),
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            Spacer(Modifier.height(18.dp))
+
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(24.dp),
+                                colors = CardDefaults.cardColors(containerColor = SURFACE_CARD),
+                                border = BorderStroke(1.dp, BORDER_SUBTLE),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                            ) {
+                                Column(
+                                    Modifier.fillMaxWidth().padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        log?.medName ?: "",
+                                        color = TEXT_PRIMARY,
+                                        fontSize = 36.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    if (!log?.dose.isNullOrBlank()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(
+                                            log?.dose ?: "",
+                                            color = TEXT_MUTED,
+                                            fontSize = 22.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(36.dp))
+
+                            Button(
+                                onClick = { act("TAKEN") },
+                                modifier = Modifier.fillMaxWidth().height(76.dp),
+                                shape = RoundedCornerShape(18.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = GREEN,
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Text(
+                                    t("تم أخذ الدواء / إيقاف الإنذار", "Taken / Stop alarm"),
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Spacer(Modifier.height(14.dp))
+
+                            OutlinedButton(
+                                onClick = { act("SNOOZE") },
+                                modifier = Modifier.fillMaxWidth().height(60.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.5.dp, BLUE)
+                            ) {
+                                Text(
+                                    t("غفوة 5 دقائق", "Snooze 5 min"),
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = BLUE
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            ttsReady = true
+            pendingSpeakMedName?.let { med ->
+                pendingSpeakMedName = null
+                val spoken = if (med.isNotBlank()) {
+                    t("حان موعد دواء $med", "Time for $med")
+                } else {
+                    t("حان موعد الدواء", "Time for your medicine")
+                }
+                val params = Bundle().apply {
+                    putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+                }
+                val utteranceId = UUID.randomUUID().toString()
+                tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                    override fun onStart(id: String?) {}
+                    override fun onDone(id: String?) {
+                        if (id == utteranceId) {
+                            runOnUiThread { onSpeakDoneCallback?.invoke() }
+                        }
+                    }
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(id: String?) {
+                        if (id == utteranceId) {
+                            runOnUiThread { onSpeakDoneCallback?.invoke() }
+                        }
+                    }
+                })
+                tts?.speak(spoken, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        onSpeakDoneCallback = null
+        try {
+            mediaPlayer?.stop()
+            mediaPlayer?.release()
+        } catch (_: Exception) {
+        }
+        mediaPlayer = null
+        tts?.stop()
+        tts?.shutdown()
+        tts = null
+        super.onDestroy()
     }
 }
