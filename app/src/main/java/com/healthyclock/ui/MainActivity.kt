@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,6 +85,75 @@ private val ModernColorScheme = darkColorScheme(
     outline = BORDER_SUBTLE
 )
 
+private object AuthStore {
+    private const val PREF_NAME = "healthclock_auth_store"
+    private const val KEY_ACTIVE_USER = "active_user"
+    private const val KEY_USERS_RAW = "users_raw"
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+
+    fun activeUser(ctx: Context): String? =
+        prefs(ctx).getString(KEY_ACTIVE_USER, null)?.trim()?.takeIf { it.isNotEmpty() }
+
+    fun setActiveUser(ctx: Context, username: String?) {
+        prefs(ctx).edit().putString(KEY_ACTIVE_USER, username).apply()
+    }
+
+    private fun readUsers(ctx: Context): MutableMap<String, String> {
+        val raw = prefs(ctx).getString(KEY_USERS_RAW, "") ?: ""
+        val map = mutableMapOf<String, String>()
+        if (raw.isNotBlank()) {
+            raw.split(";;").forEach { entry ->
+                val parts = entry.split("::")
+                if (parts.size == 2 && parts[0].isNotBlank()) {
+                    map[parts[0]] = parts[1]
+                }
+            }
+        }
+        return map
+    }
+
+    private fun writeUsers(ctx: Context, map: Map<String, String>) {
+        val raw = map.entries.joinToString(";;") { "${it.key}::${it.value}" }
+        prefs(ctx).edit().putString(KEY_USERS_RAW, raw).apply()
+    }
+
+    fun register(ctx: Context, username: String, password: String): Pair<Boolean, String> {
+        val u = username.trim()
+        val p = password.trim()
+        if (u.isEmpty() || p.isEmpty()) {
+            return false to t("الرجاء إدخال اسم المستخدم وكلمة المرور!", "Please enter username and password!")
+        }
+        if (u.contains("::") || u.contains(";;")) {
+            return false to t("اسم المستخدم يحتوي على رموز غير مسموحة.", "Username contains invalid characters.")
+        }
+        val users = readUsers(ctx)
+        if (users.keys.any { it.equals(u, ignoreCase = true) }) {
+            return false to t("⚠️ عذراً، اسم المستخدم ($u) موجود بالفعل!", "⚠️ Username ($u) already exists!")
+        }
+        users[u] = p
+        writeUsers(ctx, users)
+        return true to t("✅ تم إنشاء الحساب بنجاح! يمكنك تسجيل الدخول الآن.", "✅ Account created! You can log in now.")
+    }
+
+    fun login(ctx: Context, username: String, password: String): Pair<Boolean, String> {
+        val u = username.trim()
+        val p = password.trim()
+        if (u.isEmpty() || p.isEmpty()) {
+            return false to t("الرجاء إدخال اسم المستخدم وكلمة المرور!", "Please enter username and password!")
+        }
+        val users = readUsers(ctx)
+        val matchedKey = users.keys.firstOrNull { it.equals(u, ignoreCase = true) }
+            ?: return false to t("❌ اسم المستخدم غير مسجل! قم بإنشاء حساب جديد أولاً.", "❌ Username not found! Create an account first.")
+        if (users[matchedKey] != p) {
+            return false to t("❌ كلمة المرور غير صحيحة! يرجى المحاولة مرة أخرى.", "❌ Incorrect password! Please try again.")
+        }
+        setActiveUser(ctx, matchedKey)
+        Prefs.save(ctx, L.lang, matchedKey, Prefs.phone(ctx), Prefs.apiKey(ctx), Prefs.onboarded(ctx))
+        return true to ""
+    }
+}
+
 @Composable
 private fun AppCard(
     modifier: Modifier = Modifier,
@@ -128,23 +199,209 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+fun AuthScreen(onAuthenticated: (String) -> Unit) {
+    val ctx = LocalContext.current
+    var mode by remember { mutableStateOf("login") } // "login" or "register"
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var feedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    val fieldShape = RoundedCornerShape(10.dp)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(BG_LIGHT)
+            .padding(20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = SURFACE_CARD),
+            border = BorderStroke(1.dp, GOLD),
+            elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    "HealthClock 🕒",
+                    color = GOLD,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    t("نظام حماية وإدارة الأدوية الذكي", "Smart Medication Protection & Management"),
+                    color = TEXT_MUTED,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = L.lang == "ar",
+                        onClick = { L.lang = "ar"; feedback = null },
+                        label = { Text("العربية") }
+                    )
+                    FilterChip(
+                        selected = L.lang == "en",
+                        onClick = { L.lang = "en"; feedback = null },
+                        label = { Text("English") }
+                    )
+                }
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val isLogin = mode == "login"
+                    Button(
+                        onClick = { mode = "login"; feedback = null },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isLogin) GOLD else BG_LIGHT,
+                            contentColor = if (isLogin) Color(0xFF050505) else TEXT_MUTED
+                        ),
+                        border = if (!isLogin) BorderStroke(1.dp, BORDER_SUBTLE) else null
+                    ) {
+                        Text(t("تسجيل الدخول", "Login"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+
+                    Button(
+                        onClick = { mode = "register"; feedback = null },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (!isLogin) GOLD else BG_LIGHT,
+                            contentColor = if (!isLogin) Color(0xFF050505) else TEXT_MUTED
+                        ),
+                        border = if (isLogin) BorderStroke(1.dp, BORDER_SUBTLE) else null
+                    ) {
+                        Text(t("حساب جديد", "Register"), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it; feedback = null },
+                    label = {
+                        Text(
+                            if (mode == "login") t("اسم المستخدم", "Username")
+                            else t("اختر اسم مستخدم فريد", "Choose a unique username")
+                        )
+                    },
+                    singleLine = true,
+                    shape = fieldShape,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it; feedback = null },
+                    label = {
+                        Text(
+                            if (mode == "login") t("كلمة المرور", "Password")
+                            else t("أنشئ كلمة مرور قوية", "Create a password")
+                        )
+                    },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    shape = fieldShape,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                feedback?.let { (ok, msg) ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (ok) GREEN.copy(alpha = 0.14f) else RED.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, if (ok) GREEN else RED)
+                    ) {
+                        Text(
+                            text = msg,
+                            color = if (ok) GREEN else RED,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        if (mode == "login") {
+                            val (ok, msg) = AuthStore.login(ctx, username, password)
+                            if (ok) {
+                                onAuthenticated(username.trim())
+                            } else {
+                                feedback = false to msg
+                            }
+                        } else {
+                            val (ok, msg) = AuthStore.register(ctx, username, password)
+                            feedback = ok to msg
+                            if (ok) {
+                                mode = "login"
+                                password = ""
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(8.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = GOLD,
+                        contentColor = Color(0xFF050505)
+                    )
+                ) {
+                    Text(
+                        if (mode == "login") t("دخول النظام", "Enter System")
+                        else t("إنشاء الحساب وحفظه", "Create & Save Account"),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun App() {
     val ctx = LocalContext.current
+    var currentUser by remember { mutableStateOf(AuthStore.activeUser(ctx)) }
     var onboarded by remember { mutableStateOf(Prefs.onboarded(ctx)) }
     var screen by remember { mutableStateOf("home") }
     var editId by remember { mutableLongStateOf(0L) }
+
     Box(Modifier.fillMaxSize().background(BG_LIGHT).safeDrawingPadding()) {
-        if (!onboarded) Onboarding { onboarded = true }
-        else when (screen) {
-            "home" -> Home(
-                onAdd = { editId = 0; screen = "add" },
-                onEdit = { editId = it; screen = "add" },
-                onNav = { screen = it }
-            )
-            "add" -> AddMedicine(editId) { screen = "home" }
-            "schedule" -> WeeklySchedule { screen = "home" }
-            "history" -> History { screen = "home" }
-            "settings" -> SettingsForm(false) { screen = "home" }
+        if (currentUser == null) {
+            AuthScreen { loggedInUser ->
+                currentUser = AuthStore.activeUser(ctx) ?: loggedInUser
+                screen = "home"
+            }
+        } else if (!onboarded) {
+            Onboarding { onboarded = true }
+        } else {
+            when (screen) {
+                "home" -> Home(
+                    onAdd = { editId = 0; screen = "add" },
+                    onEdit = { editId = it; screen = "add" },
+                    onNav = { screen = it },
+                    onLogout = {
+                        AuthStore.setActiveUser(ctx, null)
+                        currentUser = null
+                        screen = "home"
+                    }
+                )
+                "add" -> AddMedicine(editId) { screen = "home" }
+                "schedule" -> WeeklySchedule { screen = "home" }
+                "history" -> History { screen = "home" }
+                "settings" -> SettingsForm(false) { screen = "home" }
+            }
         }
     }
 }
@@ -207,7 +464,7 @@ fun Onboarding(done: () -> Unit) {
 fun SettingsForm(first: Boolean, done: () -> Unit) {
     val ctx = LocalContext.current
     var lang by remember { mutableStateOf(Prefs.lang(ctx)) }
-    var patient by remember { mutableStateOf(Prefs.patient(ctx)) }
+    var patient by remember { mutableStateOf(Prefs.patient(ctx).ifBlank { AuthStore.activeUser(ctx) ?: "" }) }
     var phone by remember { mutableStateOf(Prefs.phone(ctx)) }
     var key by remember { mutableStateOf(Prefs.apiKey(ctx)) }
     val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -318,7 +575,7 @@ enum class St { UPCOMING, TAKEN, MISSED }
 data class Row(val med: Medicine, val at: Long, val st: St)
 
 @Composable
-fun Home(onAdd: () -> Unit, onEdit: (Long) -> Unit, onNav: (String) -> Unit) {
+fun Home(onAdd: () -> Unit, onEdit: (Long) -> Unit, onNav: (String) -> Unit, onLogout: () -> Unit = {}) {
     val ctx = LocalContext.current
     val dao = remember { DB.get(ctx).dao() }
     val scope = rememberCoroutineScope()
@@ -390,7 +647,7 @@ fun Home(onAdd: () -> Unit, onEdit: (Long) -> Unit, onNav: (String) -> Unit) {
     val missedToday = rows.count { it.st == St.MISSED }
     val next = Scheduler.nextOverall(meds, now)
     val clockText = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(Date(now))
-    val patientName = Prefs.patient(ctx).trim()
+    val displayName = (AuthStore.activeUser(ctx) ?: Prefs.patient(ctx)).trim()
 
     Scaffold(
         containerColor = BG_LIGHT,
@@ -419,7 +676,7 @@ fun Home(onAdd: () -> Unit, onEdit: (Long) -> Unit, onNav: (String) -> Unit) {
                             Column(Modifier.weight(1f)) {
                                 Text("HealthClock 🕒", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = GOLD)
                                 Text(
-                                    if (patientName.isNotEmpty()) t("أهلاً بك، $patientName 👋", "Welcome, $patientName 👋")
+                                    if (displayName.isNotEmpty()) t("أهلاً بك، $displayName 👋", "Welcome, $displayName 👋")
                                     else t("نظام حماية وإدارة الأدوية الذكي", "Smart Medication Protection"),
                                     fontSize = 12.sp,
                                     color = TEXT_MUTED
@@ -462,21 +719,30 @@ fun Home(onAdd: () -> Unit, onEdit: (Long) -> Unit, onNav: (String) -> Unit) {
                             ) { Text(t("الإعدادات", "Settings"), color = TEXT_PRIMARY, fontSize = 12.sp) }
                         }
 
-                        Button(
-                            onClick = { toggleTestAlarm() },
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (testPlaying) GOLD else RED,
-                                contentColor = if (testPlaying) Color(0xFF050505) else Color.White
-                            ),
-                            modifier = Modifier.fillMaxWidth()
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                if (testPlaying) t("إيقاف اختبار الإنذار", "Stop alarm test")
-                                else t("🚨 اختبار صوت الإنذار", "🚨 Test alarm sound"),
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
-                            )
+                            Button(
+                                onClick = { toggleTestAlarm() },
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (testPlaying) GOLD else RED,
+                                    contentColor = if (testPlaying) Color(0xFF050505) else Color.White
+                                ),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    if (testPlaying) t("إيقاف اختبار الإنذار", "Stop alarm test")
+                                    else t("🚨 اختبار صوت الإنذار", "🚨 Test alarm sound"),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            TextButton(onClick = onLogout) {
+                                Text(t("خروج 🚪", "Logout"), color = RED, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
                         }
                     }
                 })
