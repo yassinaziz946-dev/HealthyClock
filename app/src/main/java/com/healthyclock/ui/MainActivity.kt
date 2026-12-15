@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.healthyclock.core.Prefs
 import com.healthyclock.core.Scheduler
 import com.healthyclock.data.DB
+import com.healthyclock.data.DoseLog
 import com.healthyclock.data.Medicine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -1058,21 +1059,102 @@ fun AddMedicine(editId: Long, back: () -> Unit) {
 fun History(back: () -> Unit) {
     val ctx = LocalContext.current
     val logs by remember { DB.get(ctx).dao().logs() }.collectAsState(emptyList())
+    var filter by remember { mutableStateOf("ALL") } // "ALL", "PENDING", "TAKEN", "MISSED"
     val now = System.currentTimeMillis()
+
     fun rate(days: Int): Int? {
         val l = logs.filter { it.scheduledAt >= now - days * 86400000L && it.status != "PENDING" }
         return if (l.isEmpty()) null else l.count { it.status == "TAKEN" } * 100 / l.size
     }
     val df = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
-    fun label(s: String) = when (s) { "TAKEN" -> t("تم", "Taken"); "MISSED" -> t("فائتة", "Missed"); else -> t("قيد الانتظار", "Pending") }
+    fun label(s: String) = when (s) {
+        "TAKEN" -> t("تم تناولها ✓", "Taken ✓")
+        "MISSED" -> t("فائتة ✕", "Missed ✕")
+        else -> t("تنبيه / قيد الانتظار ⏰", "Alert / Pending ⏰")
+    }
+    fun operationDetail(l: DoseLog): String {
+        return when (l.status) {
+            "TAKEN" -> {
+                val delayMin = if (l.confirmedAt > 0) ((l.confirmedAt - l.scheduledAt) / 60000L).coerceAtLeast(0L) else null
+                val confirmedTxt = if (l.confirmedAt > 0) df.format(Date(l.confirmedAt)) else "—"
+                val delayTxt = delayMin?.let { t(" (تأخير: $it د)", " (delay: ${it}m)") } ?: ""
+                t("تأكيد أخذ الجرعة: $confirmedTxt$delayTxt", "Dose confirmed: $confirmedTxt$delayTxt")
+            }
+            "MISSED" -> t("تنبيه فائت — لم يتم تأكيد الجرعة في موعدها", "Missed alert — dose was not confirmed on time")
+            else -> t("تنبيه مجدول بانتظار تأكيد المريض أو المرافق", "Scheduled alert awaiting confirmation")
+        }
+    }
+
+    val takenTotal = logs.count { it.status == "TAKEN" }
+    val missedTotal = logs.count { it.status == "MISSED" }
+    val pendingTotal = logs.count { it.status != "TAKEN" && it.status != "MISSED" }
+
+    val filteredLogs = remember(logs, filter) {
+        when (filter) {
+            "TAKEN" -> logs.filter { it.status == "TAKEN" }
+            "MISSED" -> logs.filter { it.status == "MISSED" }
+            "PENDING" -> logs.filter { it.status != "TAKEN" && it.status != "MISSED" }
+            else -> logs
+        }
+    }
+
     LazyColumn(
         Modifier.fillMaxSize().background(BG_LIGHT).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item { Text(t("السجل والالتزام", "History & compliance"), fontSize = 22.sp, fontWeight = FontWeight.Bold, color = GOLD) }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(t("سجل العمليات والتنبيهات", "Operations & Alerts Log"), fontSize = 21.sp, fontWeight = FontWeight.Bold, color = GOLD)
+                    Text(t("متابعة الجرعات وحالة التنبيهات والالتزام", "Track doses, alert statuses, and adherence"), fontSize = 12.sp, color = TEXT_MUTED)
+                }
+                OutlinedButton(onClick = back, shape = RoundedCornerShape(10.dp)) { Text(t("رجوع", "Back"), color = TEXT_PRIMARY) }
+            }
+        }
+
+        // ملخص العمليات والتنبيهات
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = SURFACE_CARD,
+                    border = BorderStroke(1.dp, BORDER_SUBTLE)
+                ) {
+                    Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(t("تم تناولها", "Taken"), color = TEXT_MUTED, fontSize = 11.sp)
+                        Text("$takenTotal", color = GREEN, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = SURFACE_CARD,
+                    border = BorderStroke(1.dp, BORDER_SUBTLE)
+                ) {
+                    Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(t("فائتة", "Missed"), color = TEXT_MUTED, fontSize = 11.sp)
+                        Text("$missedTotal", color = RED, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = SURFACE_CARD,
+                    border = BorderStroke(1.dp, BORDER_SUBTLE)
+                ) {
+                    Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(t("تنبيهات", "Alerts"), color = TEXT_MUTED, fontSize = 11.sp)
+                        Text("$pendingTotal", color = GOLD_LIGHT, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
         item {
             AppCard(accentColor = GOLD, content = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(t("نسب الالتزام الدوائي", "Adherence rates"), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = GOLD_LIGHT)
                     for ((title, d) in listOf(t("آخر 7 أيام", "Last 7 days") to 7, t("آخر 30 يوم", "Last 30 days") to 30)) {
                         val r = rate(d)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1089,43 +1171,96 @@ fun History(back: () -> Unit) {
                 }
             })
         }
+
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        val body = logs.joinToString("\n") { "${df.format(Date(it.scheduledAt))} | ${it.medName} ${it.dose} | ${label(it.status)}" }
-                        val rep = "${t("تقرير الالتزام الدوائي", "Medication compliance report")} — ${Prefs.patient(ctx)}\n7d: ${rate(7) ?: "—"}%  30d: ${rate(30) ?: "—"}%\n\n$body"
-                        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, rep), null))
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = GOLD, contentColor = Color(0xFF050505))
-                ) { Text(t("مشاركة مع الطبيب", "Share with doctor"), fontWeight = FontWeight.Bold) }
-                OutlinedButton(onClick = back, shape = RoundedCornerShape(10.dp)) { Text(t("رجوع", "Back"), color = TEXT_PRIMARY) }
+            Button(
+                onClick = {
+                    val body = logs.joinToString("\n") { "${df.format(Date(it.scheduledAt))} | ${it.medName} ${it.dose} | ${label(it.status)}" }
+                    val rep = "${t("تقرير الالتزام الدوائي", "Medication compliance report")} — ${Prefs.patient(ctx)}\n7d: ${rate(7) ?: "—"}%  30d: ${rate(30) ?: "—"}%\n\n$body"
+                    ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, rep), null))
+                },
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = GOLD, contentColor = Color(0xFF050505)),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(t("مشاركة التقرير مع الطبيب", "Share report with doctor"), fontWeight = FontWeight.Bold) }
+        }
+
+        // فلاتر سريعة للعمليات والتنبيهات
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    FilterChip(
+                        selected = filter == "ALL",
+                        onClick = { filter = "ALL" },
+                        label = { Text(t("الكل (${logs.size})", "All (${logs.size})")) }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = filter == "PENDING",
+                        onClick = { filter = "PENDING" },
+                        label = { Text(t("التنبيهات ($pendingTotal)", "Alerts ($pendingTotal)")) }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = filter == "TAKEN",
+                        onClick = { filter = "TAKEN" },
+                        label = { Text(t("تم تناولها ($takenTotal)", "Taken ($takenTotal)")) }
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = filter == "MISSED",
+                        onClick = { filter = "MISSED" },
+                        label = { Text(t("فائتة ($missedTotal)", "Missed ($missedTotal)")) }
+                    )
+                }
             }
         }
-        items(logs) { l ->
-            val stColor = when (l.status) { "TAKEN" -> GREEN; "MISSED" -> RED; else -> GOLD }
-            AppCard(accentColor = stColor, content = {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("${l.medName} — ${l.dose}", fontWeight = FontWeight.Bold, color = TEXT_PRIMARY)
-                        Text("${t("الموعد", "Scheduled")}: ${df.format(Date(l.scheduledAt))}", color = TEXT_MUTED, fontSize = 13.sp)
-                        if (l.confirmedAt > 0) Text("${t("التأكيد", "Confirmed")}: ${df.format(Date(l.confirmedAt))}", color = TEXT_MUTED, fontSize = 13.sp)
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(99.dp),
-                        color = stColor.copy(alpha = 0.16f),
-                        contentColor = stColor
-                    ) {
+
+        if (filteredLogs.isEmpty()) {
+            item {
+                AppCard(accentColor = GOLD, content = {
+                    Text(
+                        t("لا توجد عمليات أو تنبيهات مسجلة في هذا التصنيف حالياً.", "No operations or alerts in this category yet."),
+                        color = TEXT_MUTED,
+                        fontSize = 14.sp
+                    )
+                })
+            }
+        } else {
+            items(filteredLogs) { l ->
+                val stColor = when (l.status) { "TAKEN" -> GREEN; "MISSED" -> RED; else -> GOLD }
+                AppCard(accentColor = stColor, content = {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("${l.medName} — ${l.dose}", fontWeight = FontWeight.Bold, color = TEXT_PRIMARY, fontSize = 15.sp)
+                                Text("${t("موعد التنبيه", "Alert time")}: ${df.format(Date(l.scheduledAt))}", color = TEXT_MUTED, fontSize = 12.sp)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(99.dp),
+                                color = stColor.copy(alpha = 0.16f),
+                                contentColor = stColor
+                            ) {
+                                Text(
+                                    label(l.status),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                         Text(
-                            label(l.status),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            operationDetail(l),
+                            color = if (l.status == "MISSED") RED.copy(alpha = 0.9f) else GOLD_LIGHT,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Medium
                         )
                     }
-                }
-            })
+                })
+            }
         }
     }
 }
