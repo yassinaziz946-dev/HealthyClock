@@ -19,6 +19,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -994,17 +995,26 @@ fun AddMedicine(editId: Long, back: () -> Unit) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
+                    singleLine = true,
                     label = { Text(t("اسم الدواء (مثال: كونكور)", "Medicine name (e.g. Concor)")) },
                     shape = fieldShape,
                     modifier = Modifier.fillMaxWidth()
                 )
-                val sg = SUGGESTIONS.filter { name.isNotBlank() && it.contains(name, true) && !it.equals(name, true) }
-                if (sg.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(sg) { AssistChip(onClick = { name = it }, label = { Text(it) }) }
+                val sg = remember(name) {
+                    SUGGESTIONS.filter { name.isNotBlank() && it.contains(name, true) && !it.equals(name, true) }
+                }
+                if (sg.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        sg.forEach { s -> AssistChip(onClick = { name = s }, label = { Text(s) }) }
+                    }
                 }
                 OutlinedTextField(
                     value = dose,
                     onValueChange = { dose = it },
+                    singleLine = true,
                     label = { Text(t("الجرعة (1 قرص، 5 مل...)", "Dose (1 tablet, 5 ml...)")) },
                     shape = fieldShape,
                     modifier = Modifier.fillMaxWidth()
@@ -1050,6 +1060,7 @@ fun AddMedicine(editId: Long, back: () -> Unit) {
                 OutlinedTextField(
                     value = daysTxt,
                     onValueChange = { daysTxt = it.filter(Char::isDigit) },
+                    singleLine = true,
                     label = { Text(t("عدد الأيام (فارغ = مستمر)", "Number of days (empty = ongoing)")) },
                     shape = fieldShape,
                     modifier = Modifier.fillMaxWidth()
